@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                                QHBoxLayout, QPlainTextEdit, QPushButton, QTreeWidget, 
                                QTreeWidgetItem, QLabel, QLineEdit, QRadioButton, 
                                QButtonGroup, QMessageBox, QHeaderView, QStyledItemDelegate,
-                               QStyleOptionViewItem)
+                               QStyleOptionViewItem, QAbstractItemView, QTextEdit)
 from PySide6.QtCore import Qt, QModelIndex, QSize
 from PySide6.QtGui import QColor, QTextDocument, QAbstractTextDocumentLayout, QPalette, QFont
 
@@ -46,8 +46,52 @@ class HTMLDelegate(QStyledItemDelegate):
         
         return QSize(int(doc.idealWidth()), int(doc.size().height()))
 
+    def createEditor(self, parent, option, index):
+        # Only allow editing (selection) for the Details column (index 1)
+        if index.column() != 1:
+            return None
+            
+        editor = QTextEdit(parent)
+        editor.setReadOnly(True) # Read-only
+        editor.setFrameShape(QFrame.NoFrame)
+        editor.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        editor.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        
+        # Match the font
+        font = index.model().data(index, Qt.FontRole)
+        if font:
+            editor.setFont(font)
+        else:
+            editor.setFont(QFont("Consolas", 10))
+            
+        # Match background to selection color if selected, else transparent/white
+        # Actually, when editing, the cell is usually painted by the editor.
+        # We want it to look like the cell.
+        palette = editor.palette()
+        # If we want it to look "selected", we can set the base color.
+        # But usually, when you double click, it enters "edit mode" which might look different.
+        # Let's keep it simple: White background (or default) so text is readable.
+        # Or if we want to mimic the selection color:
+        # palette.setColor(QPalette.Base, QColor("#aaff70"))
+        # editor.setPalette(palette)
+        
+        return editor
+
+    def setEditorData(self, editor, index):
+        # Get the HTML text
+        # Note: The model returns the HTML string for DisplayRole
+        html_text = index.model().data(index, Qt.DisplayRole)
+        editor.setHtml(html_text)
+        
+        # Ensure the text cursor is at the start or selects all?
+        # Usually selecting all is good for copy.
+        editor.selectAll()
+
+    def updateEditorGeometry(self, editor, option, index):
+        editor.setGeometry(option.rect)
+
 # Need QStyle for State_Selected
-from PySide6.QtWidgets import QStyle
+from PySide6.QtWidgets import QStyle, QFrame
 
 class Node:
     def __init__(self, text, level):
@@ -173,6 +217,12 @@ class MainWindow(QMainWindow):
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.tree.header().setStretchLastSection(False) # Important for horizontal scroll
         
+        # Enable editing triggers
+        self.tree.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        
+        # Connect double click signal to force edit
+        self.tree.itemDoubleClicked.connect(self.on_item_double_clicked)
+        
         # Set Delegate
         self.delegate = HTMLDelegate()
         self.tree.setItemDelegate(self.delegate)
@@ -193,6 +243,11 @@ class MainWindow(QMainWindow):
 
         # Store raw nodes to rebuild/search
         self.current_nodes = []
+
+    def on_item_double_clicked(self, item, column):
+        # Force edit on double click for Details column
+        if column == 1:
+            self.tree.editItem(item, column)
 
     def clear(self):
         self.input_text.clear()
@@ -233,6 +288,9 @@ class MainWindow(QMainWindow):
             item.setData(0, Qt.UserRole, node.text)
             item.setData(1, Qt.UserRole, details_str)
             item.setData(0, Qt.UserRole + 1, color) # Store color for restoration
+            
+            # We need to set flags.
+            item.setFlags(item.flags() | Qt.ItemIsEditable)
             
             item.setExpanded(True)
             
