@@ -155,7 +155,7 @@ class Parser:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("UI Tree Structure Converter (PySide6)")
+        self.setWindowTitle("Awesome UI Tree converter")
         self.resize(1200, 800)
 
         central_widget = QWidget()
